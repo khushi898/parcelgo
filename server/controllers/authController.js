@@ -95,3 +95,10 @@ export const login=async(req,res)=>{
        });
     }
 };
+
+//get  /api/auth/me  
+export const getMe=async(req,res)=>{
+    res.json({
+        user:userData(req.user)
+    });
+};
