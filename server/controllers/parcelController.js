@@ -76,3 +76,85 @@ export const getParcels=async(req ,res)=>{
         });
     }
 };
+// GET /api/parcels/:id  (admin)
+export const getParcelById = async (req, res) => {
+  try {
+    const parcel = await Parcel.findById(req.params.id)
+      .populate("driver", "name phone vehicleReg")
+      .populate("customer", "name email");
+
+    if (!parcel) {
+      return res.status(404).json({ message: "Parcel not found" });
+    }
+    res.json(parcel);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// PATCH /api/parcels/:id/assign  (admin)  body: { driverId, deliveryDate }
+export const assignDriver = async (req, res) => {
+  try {
+    const { driverId, deliveryDate } = req.body;
+
+    if (!driverId || !deliveryDate) {
+      return res.status(400).json({ message: "driverId and deliveryDate are required" });
+    }
+
+    const parcel = await Parcel.findById(req.params.id);
+    if (!parcel) {
+      return res.status(404).json({ message: "Parcel not found" });
+    }
+    if (["delivered", "returned"].includes(parcel.status)) {
+      return res.status(400).json({ message: `Parcel is already ${parcel.status}` });
+    }
+
+    const driver = await User.findById(driverId);
+    if (!driver || driver.role !== "driver" || !driver.isActive) {
+      return res.status(400).json({ message: "Driver not found or not active" });
+    }
+
+    // stop number = how many parcels this driver already has that day + 1
+    const day = new Date(deliveryDate);
+    const start = new Date(day.setHours(0, 0, 0, 0));
+    const end = new Date(day.setHours(23, 59, 59, 999));
+
+    const count = await Parcel.countDocuments({
+      driver: driverId,
+      deliveryDate: { $gte: start, $lte: end },
+      _id: { $ne: parcel._id },
+    });
+
+    parcel.driver = driverId;
+    parcel.deliveryDate = start;
+    parcel.stopNumber = count + 1;
+    parcel.statusHistory.push({
+      status: parcel.status,
+      note: `Assigned to driver ${driver.name}`,
+      by: req.user._id,
+    });
+
+    await parcel.save();
+    res.json(parcel);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// DELETE /api/parcels/:id  (admin) — only before it's collected
+export const deleteParcel = async (req, res) => {
+  try {
+    const parcel = await Parcel.findById(req.params.id);
+    if (!parcel) {
+      return res.status(404).json({ message: "Parcel not found" });
+    }
+    if (parcel.status !== "created") {
+      return res.status(400).json({ message: "Only parcels not yet collected can be deleted" });
+    }
+
+    await parcel.deleteOne();
+    res.json({ message: "Parcel deleted" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
