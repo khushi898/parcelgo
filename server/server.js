@@ -3,6 +3,7 @@ import http from "http";
 import cors from "cors";
 import dotenv from "dotenv";
 import connectDB from "./config/db.js";
+import authRoutes from "./routes/authRoutes.js";
 
 dotenv.config();
 connectDB();
@@ -18,6 +19,7 @@ app.get("/api/health",(req ,res)=>{
         message:"ParcelGo API is running"
     });
 });
+app.use("/api/auth",authRoutes);
 
 const server=http.createServer(app);
 const PORT=process.env.PORT || 5000;
