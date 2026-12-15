@@ -6,6 +6,8 @@ import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import parcelRoutes from "./routes/parcelRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import driverRoutes from "./routes/driverRoutes.js";
+
 
 dotenv.config();
 connectDB();
@@ -24,6 +26,7 @@ app.get("/api/health",(req ,res)=>{
 app.use("/api/auth",authRoutes);
 app.use("/api/parcels",parcelRoutes);
 app.use("/api/users",userRoutes);
+app.use("/api/driver",driverRoutes);
 
 const server=http.createServer(app);
 const PORT=process.env.PORT || 5000;
