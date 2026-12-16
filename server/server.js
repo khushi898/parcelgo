@@ -7,6 +7,8 @@ import authRoutes from "./routes/authRoutes.js";
 import parcelRoutes from "./routes/parcelRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import driverRoutes from "./routes/driverRoutes.js";
+import trackRoutes from "./routes/trackRoutes.js";
+
 
 
 dotenv.config();
@@ -27,6 +29,7 @@ app.use("/api/auth",authRoutes);
 app.use("/api/parcels",parcelRoutes);
 app.use("/api/users",userRoutes);
 app.use("/api/driver",driverRoutes);
+app.use("/api/track",trackRoutes);
 app.use((err,req,res,next)=>{
     const status=err.status || (err.name==="MulterError" ? 400 :500);
     res.status(status).json({
