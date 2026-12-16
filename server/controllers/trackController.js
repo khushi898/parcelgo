@@ -49,6 +49,12 @@ export const trackParcel = async (req, res) => {
       deliveryDate: parcel.deliveryDate,
       driverName: parcel.driver ? firstName(parcel.driver.name) : null,
       stopsAway,
+      destination:parcel.location?.lat 
+      ?{
+        lat:Math.round(parcel.location.lat*100)/100,
+        lng:Math.round(parcel.location.lng *100)/100,
+      }
+      :null,
       preference: parcel.preference,
       deliveredTo: parcel.status === "delivered" ? parcel.deliveredTo : null,
       proofPhoto: parcel.status === "delivered" ? parcel.proofPhoto : null,

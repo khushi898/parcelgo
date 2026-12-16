@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../api/axios";
+import { createSocket } from "../socket";
+import LiveMap from "../components/LiveMap";
 import { STATUS_LABELS } from "../utils/status";
 
 const STEPS = ["Order received", "Collected", "Out for delivery", "Delivered"];
 
-// which step of the progress bar each status is on
 const STEP_INDEX = {
   created: 0,
   collected: 1,
@@ -34,6 +35,7 @@ const Track = () => {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [van, setVan] = useState(null); // live driver location
 
   useEffect(() => {
     const load = async () => {
@@ -50,9 +52,25 @@ const Track = () => {
     };
 
     setLoading(true);
+    setVan(null);
     load();
-    const timer = setInterval(load, 30000); // refresh every 30 seconds
-    return () => clearInterval(timer);
+
+    // live connection
+    const socket = createSocket();
+    const join = () => socket.emit("track:join", trackingNumber);
+
+    socket.on("connect", join); // join (and re-join after a reconnect)
+    socket.on("driver:location", (location) => setVan(location));
+
+    // driver changed something → reload details and re-join
+    const refresh = async () => {
+      await load();
+      join();
+    };
+    socket.on("parcel:updated", refresh);
+    socket.on("route:updated", refresh);
+
+    return () => socket.disconnect();
   }, [trackingNumber]);
 
   const handleSearch = (e) => {
@@ -66,11 +84,10 @@ const Track = () => {
   const formatDay = (date) =>
     new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
-  // "Dave is 2 stops away"
   const etaText = () => {
     if (!data || data.status !== "out_for_delivery" || data.stopsAway === null) return null;
     if (data.stopsAway === 0) return `${data.driverName} is on the way to you now — you're next!`;
-    const minutes = data.stopsAway * 10; // rough guess: 10 minutes per stop
+    const minutes = data.stopsAway * 10;
     return `${data.driverName} is ${data.stopsAway} ${data.stopsAway === 1 ? "stop" : "stops"} away · about ${minutes} minutes`;
   };
 
@@ -105,6 +122,7 @@ const Track = () => {
 
   const current = STEP_INDEX[data.status];
   const isFailed = data.status === "failed";
+  const isOut = data.status === "out_for_delivery";
   const canChangePreference = ["created", "collected", "at_depot"].includes(data.status);
 
   return (
@@ -122,19 +140,16 @@ const Track = () => {
           <h1 className="text-2xl font-bold">{data.statusText}</h1>
         </div>
 
-        {/* when */}
         {data.deliveryDate && data.status !== "delivered" && (
           <p className="mt-2 text-gray-700">
             Delivery day: <b>{formatDay(data.deliveryDate)}</b>
           </p>
         )}
 
-        {/* stops away */}
         {etaText() && (
           <p className="mt-3 bg-indigo-50 text-indigo-800 rounded p-3 font-medium">🚚 {etaText()}</p>
         )}
 
-        {/* failed */}
         {isFailed && (
           <p className="mt-3 bg-red-50 text-red-700 rounded p-3">
             Reason: {data.failedReason}. We'll try again soon.
@@ -148,10 +163,9 @@ const Track = () => {
             const red = isFailed && i === current;
             return (
               <div key={step} className="flex-1 flex flex-col items-center relative">
-                {/* line to the left */}
                 {i > 0 && (
                   <div
-                    className={`absolute top-3 right-1/2 w-full h-1 -z-0 ${
+                    className={`absolute top-3 right-1/2 w-full h-1 ${
                       i <= current ? "bg-indigo-600" : "bg-gray-200"
                     }`}
                   />
@@ -170,6 +184,23 @@ const Track = () => {
         </div>
       </div>
 
+      {/* LIVE MAP — only while out for delivery */}
+      {isOut && (
+        <div className="bg-white rounded-lg shadow p-4 mt-4">
+          <div className="flex justify-between items-center mb-3">
+            <h2 className="font-semibold">Live tracking</h2>
+            {van ? (
+              <span className="text-xs text-green-700 font-medium">
+                📍 Live · updated {new Date(van.at).toLocaleTimeString("en-GB")}
+              </span>
+            ) : (
+              <span className="text-xs text-gray-400">Waiting for driver's location...</span>
+            )}
+          </div>
+          <LiveMap van={van} home={data.destination} />
+        </div>
+      )}
+
       {/* delivered: photo + where */}
       {data.status === "delivered" && (
         <div className="bg-white rounded-lg shadow p-6 mt-4">
@@ -183,7 +214,7 @@ const Track = () => {
         </div>
       )}
 
-      {/* delivery preference */}
+      {/* delivery instructions */}
       {data.status !== "delivered" && (
         <div className="bg-white rounded-lg shadow p-6 mt-4">
           <h2 className="font-semibold mb-1">Delivery instructions</h2>
@@ -218,7 +249,7 @@ const Track = () => {
         </ul>
       </div>
 
-      <p className="text-center text-xs text-gray-400 mt-4">This page updates every 30 seconds</p>
+      <p className="text-center text-xs text-gray-400 mt-4">🟢 This page updates live</p>
     </div>
   );
 };
