@@ -151,6 +151,10 @@ const DriverRoute = () => {
                 <p className="mt-2 text-sm text-red-600">Failed: {p.failedReason}</p>
               )}
 
+              {p.status === "delivered" && p.deliveredTo && (
+                <p className="mt-2 text-sm text-green-700">✅ Left: {p.deliveredTo}</p>
+              )}
+
               {!finished && (
                 <div className="flex gap-2 mt-3">
                   {p.recipient.phone && (
@@ -174,12 +178,12 @@ const DriverRoute = () => {
               {!finished && (
                 <div className="flex flex-wrap gap-2 mt-2">
                   {p.status === "out_for_delivery" && (
-                    <button
-                      disabled
-                      className="flex-1 bg-green-600 text-white rounded py-2 text-sm font-medium opacity-50"
+                    <Link
+                      to={`/driver/deliver/${p.trackingNumber}`}
+                      className="flex-1 text-center bg-green-600 text-white rounded py-2 text-sm font-medium"
                     >
-                      📷 Deliver (Step 15)
-                    </button>
+                      📷 Deliver
+                    </Link>
                   )}
                   {(ACTIONS[p.status] || []).map((a) => (
                     <button
