@@ -35,6 +35,11 @@ const userSchema=new mongoose.Schema({
         type:Boolean,
         default:true
     },
+    lastLocation:{
+        lat:Number,
+        lng:Number,
+        at:Date,
+    },
     
 },
 {timestamps:true}

@@ -1,6 +1,7 @@
 import Parcel from "../models/Parcel.js";
 import dayRange from "../utils/dayRange.js";
 import uploadImage from "../utils/uploadImage.js";
+import notifyParcelChange from "../utils/notify.js";
 
 // which status can come next
 const NEXT_STATUS = {
@@ -85,6 +86,7 @@ export const updateStatus = async (req, res) => {
     parcel.statusHistory.push({ status, note: note || "", by: req.user._id });
 
     await parcel.save();
+    notifyParcelChange(req, parcel);
     res.json(parcel);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -133,6 +135,7 @@ export const markDelivered=async(req ,res)=>{
         });
 
         await parcel.save();
+        notifyParcelChange(req, parcel);
         res.json(parcel);
     }catch(error){
         res.status(500).json({

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../api/axios";
 import StatusBadge from "../components/StatusBadge";
+import LocationSharer from "../components/LocationSharer";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -86,6 +87,7 @@ const DriverRoute = () => {
       >
         📷 Scan parcel
       </Link>
+      <LocationSharer />
 
       {/* progress */}
       <div className="bg-white rounded-lg shadow p-4 mb-4">
