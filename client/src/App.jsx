@@ -11,6 +11,7 @@ import MyParcels from "./pages/MyParcels";
 import NotFound from "./pages/NotFound";
 import CreateParcel from "./pages/CreateParcel";
 import ParcelDetail from "./pages/ParcelDetail";
+import Drivers from "./pages/Drivers";
 
 const App = () => {
   return (
@@ -49,6 +50,14 @@ const App = () => {
             </ProtectedRoute>
           }
         />
+        <Route 
+          path="/admin/drivers"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <Drivers />
+            </ProtectedRoute>
+          }
+          />
         <Route
           path="/driver"
           element={
