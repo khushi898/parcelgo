@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import api from "../api/axios";
 import StatusBadge from "../components/StatusBadge";
 import { STATUS_LABELS } from "../utils/status";
+import { createSocket } from "../socket";
 
 const AdminDashboard = () => {
   const [parcels, setParcels] = useState([]);
@@ -11,12 +12,20 @@ const AdminDashboard = () => {
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
 
-  useEffect(() => {
-    api
-      .get("/parcels")
-      .then((res) => setParcels(res.data))
-      .catch((err) => setError(err.response?.data?.message || "Could not load parcels"))
-      .finally(() => setLoading(false));
+ useEffect(() => {
+    const load = () =>
+      api
+        .get("/parcels")
+        .then((res) => setParcels(res.data))
+        .catch((err) => setError(err.response?.data?.message || "Could not load parcels"))
+        .finally(() => setLoading(false));
+
+    load();
+
+    // a driver changed something → reload instantly
+    const socket = createSocket();
+    socket.on("parcels:updated", load);
+    return () => socket.disconnect();
   }, []);
 
   const count = (status) => parcels.filter((p) => p.status === status).length;
