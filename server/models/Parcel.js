@@ -11,25 +11,28 @@ export const STATUSES=[
     "returned",
 ];
 
-//one entry in the tracking timeline  
-
-const historySchema=new mongoose.Schema(
-    {
-        status:{
-            type:String,
-            enum:STATUSES,
-            required:true
-        },
-        note:{
-            type:String,
-            trim:true
-        },
-        by:{
-            type:mongoose.Schema.Types.ObjectId,
-            ref:"User"
-        },
+//one entry in the tracking timeline
+const historySchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: STATUSES,
+      required: true,
     },
-    {timestamps:true}
+    note: {
+      type: String,
+      trim: true,
+    },
+    by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+    at: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false }
 );
 
 const parcelSchema=new mongoose.Schema(

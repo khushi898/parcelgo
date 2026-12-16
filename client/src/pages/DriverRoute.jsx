@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../api/axios";
 import StatusBadge from "../components/StatusBadge";
 
@@ -46,7 +47,7 @@ const DriverRoute = () => {
     let note = "";
     if (status === "failed") {
       note = window.prompt("Why did the delivery fail? e.g. No one home");
-      if (!note) return; // cancelled
+      if (!note) return;
     }
 
     setBusyId(parcel._id);
@@ -68,7 +69,7 @@ const DriverRoute = () => {
   return (
     <div className="max-w-md mx-auto px-4 py-6">
       {/* header */}
-      <div className="flex justify-between items-center mb-4">
+      <div className="flex justify-between items-center mb-3">
         <h1 className="text-2xl font-bold">My Route</h1>
         <input
           type="date"
@@ -77,6 +78,14 @@ const DriverRoute = () => {
           className="border rounded px-2 py-1 bg-white text-sm"
         />
       </div>
+
+      {/* scan button */}
+      <Link
+        to="/driver/scan"
+        className="block w-full text-center bg-indigo-600 text-white py-3 rounded-lg font-medium mb-4"
+      >
+        📷 Scan parcel
+      </Link>
 
       {/* progress */}
       <div className="bg-white rounded-lg shadow p-4 mb-4">
@@ -115,7 +124,6 @@ const DriverRoute = () => {
               {isNext && <p className="text-xs font-bold text-indigo-600 mb-1">NEXT STOP</p>}
 
               <div className="flex gap-3">
-                {/* stop number */}
                 <div className="w-10 h-10 shrink-0 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold">
                   {p.stopNumber}
                 </div>
@@ -133,7 +141,6 @@ const DriverRoute = () => {
                 </div>
               </div>
 
-              {/* customer's delivery preference */}
               {p.preference?.option && p.preference.option !== "none" && (
                 <p className="mt-3 bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm rounded p-2">
                   📌 {p.preference.option === "safe_place" ? "Safe place" : "Neighbour"}: {p.preference.note}
@@ -144,7 +151,6 @@ const DriverRoute = () => {
                 <p className="mt-2 text-sm text-red-600">Failed: {p.failedReason}</p>
               )}
 
-              {/* call + navigate */}
               {!finished && (
                 <div className="flex gap-2 mt-3">
                   {p.recipient.phone && (
@@ -165,14 +171,12 @@ const DriverRoute = () => {
                 </div>
               )}
 
-              {/* status buttons */}
               {!finished && (
                 <div className="flex flex-wrap gap-2 mt-2">
                   {p.status === "out_for_delivery" && (
                     <button
                       disabled
                       className="flex-1 bg-green-600 text-white rounded py-2 text-sm font-medium opacity-50"
-                      title="Coming in Step 15"
                     >
                       📷 Deliver (Step 15)
                     </button>

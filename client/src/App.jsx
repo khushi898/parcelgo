@@ -12,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import CreateParcel from "./pages/CreateParcel";
 import ParcelDetail from "./pages/ParcelDetail";
 import Drivers from "./pages/Drivers";
+import ScanParcel from "./pages/ScanParcel";
 
 const App = () => {
   return (
@@ -66,6 +67,15 @@ const App = () => {
             </ProtectedRoute>
           }
         />
+        <Route 
+         path="/driver/scan"
+         element={
+          <ProtectedRoute roles={["driver"]}>
+            <ScanParcel />
+            
+          </ProtectedRoute>
+         }
+         />
         <Route
           path="/my-parcels"
           element={
