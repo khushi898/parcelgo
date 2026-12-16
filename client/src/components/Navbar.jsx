@@ -12,7 +12,7 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="bg-indigo-600 text-white">
+    <nav className="bg-indigo-600 text-white print:hidden">
       <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
         <Link to="/" className="text-xl font-bold">
           📦 ParcelGo
