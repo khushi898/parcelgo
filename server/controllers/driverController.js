@@ -1,5 +1,6 @@
 import Parcel from "../models/Parcel.js";
 import dayRange from "../utils/dayRange.js";
+import uploadImage from "../utils/uploadImage.js";
 
 // which status can come next
 const NEXT_STATUS = {
@@ -88,4 +89,54 @@ export const updateStatus = async (req, res) => {
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
+};
+
+//patch /api/driver/parcels/:id/deliver  
+export const markDelivered=async(req ,res)=>{
+    try{
+        const {deliveredTo}=req.body || {};
+        if(!req.file){
+            return res.status(400).json({
+                message:"Please take a photo of the delivered parcel"
+            });
+        }
+        if(!deliveredTo){
+            return res.status(400).json({
+                message:"Please say where it was left, e.g. Front door"
+            });
+        }
+
+        const parcel=await Parcel.findOne({
+            _id:req.params.id,
+            driver:req.user._id
+        });
+        if(!parcel){
+            return res.status(404).json({
+                message:"This parcel is not in your route"
+            });
+        }
+        if(parcel.status !=="out_for_delivery"){
+            return res.status(400).json({
+                message:"Parcel must be out for delivery first"
+            });
+        }
+
+        const photoUrl=await uploadImage(req.file.buffer);
+
+        parcel.status="delivered";
+        parcel.proofPhoto=photoUrl,
+        parcel.deliveredTo=deliveredTo;
+        parcel.statusHistory.push({
+            status:"delivered",
+            note:`Delivered to: ${deliveredTo}`,
+            by:req.user._id,
+        });
+
+        await parcel.save();
+        res.json(parcel);
+    }catch(error){
+        res.status(500).json({
+            message:error.message
+        });
+    }
 };
