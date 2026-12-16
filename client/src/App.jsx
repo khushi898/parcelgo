@@ -9,6 +9,8 @@ import AdminDashboard from "./pages/AdminDashboard";
 import DriverRoute from "./pages/DriverRoute";
 import MyParcels from "./pages/MyParcels";
 import NotFound from "./pages/NotFound";
+import CreateParcel from "./pages/CreateParcel";
+import ParcelDetail from "./pages/ParcelDetail";
 
 const App = () => {
   return (
@@ -28,6 +30,22 @@ const App = () => {
           element={
             <ProtectedRoute roles={["admin"]}>
               <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/parcels/new"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <CreateParcel />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/parcels/:id"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <ParcelDetail />
             </ProtectedRoute>
           }
         />
