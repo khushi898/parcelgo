@@ -1,13 +1,226 @@
-import { useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import api from "../api/axios";
+import { STATUS_LABELS } from "../utils/status";
 
-const Track=()=>{
-    const {trackingNumber}=useParams();
+const STEPS = ["Order received", "Collected", "Out for delivery", "Delivered"];
 
-    return(
-        <div className="max-w-xl mx-auto px-4 py-10">
-            <h1 className="text-2xl font-bold">Tracking {trackingNumber}</h1>  
-            <p className="text-gray-600 mt-2">Tracking details coming in Step 16</p>
+// which step of the progress bar each status is on
+const STEP_INDEX = {
+  created: 0,
+  collected: 1,
+  at_depot: 1,
+  out_for_delivery: 2,
+  failed: 2,
+  delivered: 3,
+  returned: 1,
+};
+
+const ICONS = {
+  created: "📦",
+  collected: "🚚",
+  at_depot: "🏢",
+  out_for_delivery: "🚚",
+  delivered: "✅",
+  failed: "⚠️",
+  returned: "↩️",
+};
+
+const Track = () => {
+  const { trackingNumber } = useParams();
+  const navigate = useNavigate();
+
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await api.get(`/track/${trackingNumber}`);
+        setData(res.data);
+        setError("");
+      } catch (err) {
+        setData(null);
+        setError(err.response?.data?.message || "Could not find this parcel");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    setLoading(true);
+    load();
+    const timer = setInterval(load, 30000); // refresh every 30 seconds
+    return () => clearInterval(timer);
+  }, [trackingNumber]);
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    if (search.trim()) {
+      navigate(`/track/${search.trim().toUpperCase()}`);
+      setSearch("");
+    }
+  };
+
+  const formatDay = (date) =>
+    new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+
+  // "Dave is 2 stops away"
+  const etaText = () => {
+    if (!data || data.status !== "out_for_delivery" || data.stopsAway === null) return null;
+    if (data.stopsAway === 0) return `${data.driverName} is on the way to you now — you're next!`;
+    const minutes = data.stopsAway * 10; // rough guess: 10 minutes per stop
+    return `${data.driverName} is ${data.stopsAway} ${data.stopsAway === 1 ? "stop" : "stops"} away · about ${minutes} minutes`;
+  };
+
+  const searchBox = (
+    <form onSubmit={handleSearch} className="flex gap-2 mb-6">
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Track another parcel"
+        className="flex-1 border rounded px-3 py-2 uppercase bg-white"
+      />
+      <button className="bg-indigo-600 text-white px-4 rounded font-medium">Track</button>
+    </form>
+  );
+
+  if (loading) return <p className="p-6 text-center">Loading...</p>;
+
+  if (error) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-10">
+        {searchBox}
+        <div className="bg-white rounded-lg shadow p-6 text-center">
+          <p className="text-4xl mb-2">🔍</p>
+          <h1 className="text-xl font-bold mb-1">Parcel not found</h1>
+          <p className="text-gray-600">
+            We couldn't find <span className="font-mono">{trackingNumber}</span>. Check the number and try again.
+          </p>
         </div>
-    )
-}
+      </div>
+    );
+  }
+
+  const current = STEP_INDEX[data.status];
+  const isFailed = data.status === "failed";
+  const canChangePreference = ["created", "collected", "at_depot"].includes(data.status);
+
+  return (
+    <div className="max-w-xl mx-auto px-4 py-8">
+      {searchBox}
+
+      {/* main status card */}
+      <div className="bg-white rounded-lg shadow p-6">
+        <p className="text-sm text-gray-500">
+          Parcel <span className="font-mono">{data.trackingNumber}</span> from {data.sender}
+        </p>
+
+        <div className="flex items-center gap-3 mt-2">
+          <span className="text-4xl">{ICONS[data.status]}</span>
+          <h1 className="text-2xl font-bold">{data.statusText}</h1>
+        </div>
+
+        {/* when */}
+        {data.deliveryDate && data.status !== "delivered" && (
+          <p className="mt-2 text-gray-700">
+            Delivery day: <b>{formatDay(data.deliveryDate)}</b>
+          </p>
+        )}
+
+        {/* stops away */}
+        {etaText() && (
+          <p className="mt-3 bg-indigo-50 text-indigo-800 rounded p-3 font-medium">🚚 {etaText()}</p>
+        )}
+
+        {/* failed */}
+        {isFailed && (
+          <p className="mt-3 bg-red-50 text-red-700 rounded p-3">
+            Reason: {data.failedReason}. We'll try again soon.
+          </p>
+        )}
+
+        {/* progress tracker */}
+        <div className="flex items-center mt-6">
+          {STEPS.map((step, i) => {
+            const done = i <= current;
+            const red = isFailed && i === current;
+            return (
+              <div key={step} className="flex-1 flex flex-col items-center relative">
+                {/* line to the left */}
+                {i > 0 && (
+                  <div
+                    className={`absolute top-3 right-1/2 w-full h-1 -z-0 ${
+                      i <= current ? "bg-indigo-600" : "bg-gray-200"
+                    }`}
+                  />
+                )}
+                <div
+                  className={`relative z-10 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white ${
+                    red ? "bg-red-600" : done ? "bg-indigo-600" : "bg-gray-300"
+                  }`}
+                >
+                  {red ? "!" : done ? "✓" : i + 1}
+                </div>
+                <p className={`text-xs mt-2 text-center ${done ? "font-medium" : "text-gray-400"}`}>{step}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* delivered: photo + where */}
+      {data.status === "delivered" && (
+        <div className="bg-white rounded-lg shadow p-6 mt-4">
+          <h2 className="font-semibold mb-2">Proof of delivery</h2>
+          <p className="text-gray-700 mb-3">
+            Left: <b>{data.deliveredTo}</b>
+          </p>
+          {data.proofPhoto && (
+            <img src={data.proofPhoto} alt="Your delivered parcel" className="rounded-lg w-full max-h-80 object-cover" />
+          )}
+        </div>
+      )}
+
+      {/* delivery preference */}
+      {data.status !== "delivered" && (
+        <div className="bg-white rounded-lg shadow p-6 mt-4">
+          <h2 className="font-semibold mb-1">Delivery instructions</h2>
+          {data.preference?.option && data.preference.option !== "none" ? (
+            <p className="text-gray-700">
+              📌 {data.preference.option === "safe_place" ? "Safe place" : "Neighbour"}: {data.preference.note}
+            </p>
+          ) : (
+            <p className="text-gray-500">No instructions yet.</p>
+          )}
+          {canChangePreference && (
+            <Link to="/my-parcels" className="inline-block mt-2 text-indigo-600 font-medium text-sm">
+              Log in to choose a safe place or neighbour →
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* timeline */}
+      <div className="bg-white rounded-lg shadow p-6 mt-4">
+        <h2 className="font-semibold mb-3">Tracking history</h2>
+        <ul className="space-y-3">
+          {data.timeline.map((item, i) => (
+            <li key={i} className={`border-l-4 pl-3 text-sm ${i === 0 ? "border-indigo-600" : "border-gray-200"}`}>
+              <p className="font-medium">{STATUS_LABELS[item.status]}</p>
+              {item.note && <p className="text-gray-600">{item.note}</p>}
+              <p className="text-gray-400 text-xs">
+                {item.at ? new Date(item.at).toLocaleString("en-GB") : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <p className="text-center text-xs text-gray-400 mt-4">This page updates every 30 seconds</p>
+    </div>
+  );
+};
+
 export default Track;
