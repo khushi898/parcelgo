@@ -30,10 +30,15 @@ const Navbar = () => {
                 {user.role === "driver" && "My Route"}
                 {user.role === "customer" && "My Parcels"}
               </Link>
-              {user.role==="admin" && (
-                <Link to="/admin/drivers" className="hover:underline">
+             {user.role === "admin" && (
+                <>
+                  <Link to="/admin/drivers" className="hover:underline">
                     Drivers
-                </Link>
+                  </Link>
+                  <Link to="/admin/map" className="hover:underline">
+                    Live map
+                  </Link>
+                </>
               )}
               <span className="hidden sm:inline opacity-80">
                 Hi, {user.name.split(" ")[0]}
