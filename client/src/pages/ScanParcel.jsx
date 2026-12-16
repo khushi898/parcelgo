@@ -61,13 +61,13 @@ const ScanParcel = () => {
       const scanner = new Html5Qrcode("reader");
       scannerRef.current = scanner;
       await scanner.start(
-        { facingMode: "environment" }, // back camera on phones
+        { facingMode: "environment" },
         { fps: 10, qrbox: 220 },
         async (text) => {
-          await stopScanner(); // stop after the first good scan
+          await stopScanner();
           findParcel(text);
         },
-        () => {} // ignore "no QR in this frame"
+        () => {}
       );
       setScanning(true);
     } catch {
@@ -170,12 +170,12 @@ const ScanParcel = () => {
           ) : (
             <div className="flex flex-wrap gap-2 mt-3">
               {parcel.status === "out_for_delivery" && (
-                <button
-                  disabled
-                  className="flex-1 bg-green-600 text-white rounded py-2 text-sm font-medium opacity-50"
+                <Link
+                  to={`/driver/deliver/${parcel.trackingNumber}`}
+                  className="flex-1 text-center bg-green-600 text-white rounded py-2 text-sm font-medium"
                 >
-                  📷 Deliver (Step 15)
-                </button>
+                  📷 Deliver
+                </Link>
               )}
               {(ACTIONS[parcel.status] || []).map((a) => (
                 <button

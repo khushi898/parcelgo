@@ -13,6 +13,7 @@ import CreateParcel from "./pages/CreateParcel";
 import ParcelDetail from "./pages/ParcelDetail";
 import Drivers from "./pages/Drivers";
 import ScanParcel from "./pages/ScanParcel";
+import DeliverParcel from "./pages/DeliverParcel";
 
 const App = () => {
   return (
@@ -72,7 +73,14 @@ const App = () => {
          element={
           <ProtectedRoute roles={["driver"]}>
             <ScanParcel />
-            
+          </ProtectedRoute>
+         }
+         />
+           <Route 
+         path="/driver/deliver/:trackingNumber"
+         element={
+          <ProtectedRoute roles={["driver"]}>
+            <DeliverParcel />
           </ProtectedRoute>
          }
          />
