@@ -186,7 +186,9 @@ const ParcelDetail = () => {
                 <li key={i} className="border-l-4 border-indigo-600 pl-3 text-sm">
                   <p className="font-medium">{STATUS_LABELS[item.status]}</p>
                   {item.note && <p className="text-gray-600">{item.note}</p>}
-                  <p className="text-gray-400 text-xs">{new Date(item.at).toLocaleString("en-GB")}</p>
+                  <p className="text-gray-400 text-xs">
+                    {new Date(item.at || item.createdAt).toLocaleString("en-GB")}
+                  </p>
                 </li>
               ))}
             </ul>
