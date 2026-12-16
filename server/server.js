@@ -27,6 +27,12 @@ app.use("/api/auth",authRoutes);
 app.use("/api/parcels",parcelRoutes);
 app.use("/api/users",userRoutes);
 app.use("/api/driver",driverRoutes);
+app.use((err,req,res,next)=>{
+    const status=err.status || (err.name==="MulterError" ? 400 :500);
+    res.status(status).json({
+        message:err.message
+    });
+});
 
 const server=http.createServer(app);
 const PORT=process.env.PORT || 5000;
