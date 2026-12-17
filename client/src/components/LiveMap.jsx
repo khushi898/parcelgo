@@ -32,7 +32,7 @@ const FitBounds = ({ van, home }) => {
 };
 
 const LiveMap = ({ van, home }) => {
-  const start = van || home || { lat: 53.48, lng: -2.24 };
+  const start = van || home || { lat: 54.5, lng: -3 };
 
   return (
     <MapContainer
