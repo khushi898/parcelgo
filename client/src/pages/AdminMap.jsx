@@ -113,7 +113,7 @@ const AdminMap = () => {
         {/* map */}
         <div className="md:col-span-2 bg-white rounded-lg shadow p-2">
           <MapContainer
-            center={[53.48, -2.24]}
+            center={[54.5, -3]}
             zoom={12}
             scrollWheelZoom={true}
             className="h-[28rem] w-full rounded z-0"
