@@ -45,7 +45,7 @@ export const setPreference=async(req ,res)=>{
             });
         }
         //can only change before the driver set off 
-        if(!["created","collected","at_depot"].includes(parcel.status)){
+       if(parcel.type !=="delivery" || !["created","loaded","at_depot"].includes(parcel.status)){
             return res.status(400).json({
                 message:"Too late to changw - your parcel is already out for delivery or finished",
             });

@@ -9,7 +9,16 @@ const STATUS_TEXT = {
   delivered: "Your parcel has been delivered",
   failed: "We tried to deliver your parcel",
   returned: "Your parcel is being returned to the sender",
+  loaded:"Your parcel is loaded on the van"
 };
+const COLLECTION_TEXT={
+    created: "Your collection is booked",
+    out_for_delivery: "Our driver is on the way to collect",
+  collected: "We have collected your parcel",
+  at_depot: "Your parcel is at our depot",
+  failed: "We couldn't collect your parcel",
+ 
+}
 
 const firstName = (name) => (name ? name.split(" ")[0] : "");
 
@@ -39,7 +48,8 @@ export const trackParcel = async (req, res) => {
     res.json({
       trackingNumber: parcel.trackingNumber,
       status: parcel.status,
-      statusText: STATUS_TEXT[parcel.status],
+      type:parcel.type,
+      statusText:(parcel.type==="collection" ? COLLECTION_TEXT:STATUS_TEXT)[parcel.status],
       sender: parcel.sender.name,
       recipient: {
         firstName: firstName(parcel.recipient.name),

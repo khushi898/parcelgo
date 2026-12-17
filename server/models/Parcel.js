@@ -1,14 +1,15 @@
 import mongoose from "mongoose";
 import generateTrackingNumber from "../utils/generateTrackingNumber.js";
 
-export const STATUSES=[
-    "created",
-    "collected",
-    "at_depot",
-    "out_for_delivery",
-    "delivered",
-    "failed",
-    "returned",
+export const STATUSES = [
+  "created",
+  "loaded",
+  "collected",
+  "at_depot",
+  "out_for_delivery",
+  "delivered",
+  "failed",
+  "returned",
 ];
 
 //one entry in the tracking timeline
@@ -35,119 +36,54 @@ const historySchema = new mongoose.Schema(
   { _id: false }
 );
 
-const parcelSchema=new mongoose.Schema(
-    {
-        trackingNumber:{
-            type:String,
-            unique:true,
-            default:generateTrackingNumber
-        },
-        sender:{
-            name:{
-                type:String,
-                required:true,
-                trim:true
-            },
-            phone:{
-                type:String,
-                trim:true
-            },
-        },
+const parcelSchema = new mongoose.Schema(
+  {
+    trackingNumber: { type: String, unique: true, default: generateTrackingNumber },
 
-        recipient:{
-                name:{
-                type:String,
-                required:true,
-                trim:true
-            },
-            email:{
-                type:String,
-                lowercase:true,
-                trim:true
-            },
-            phone:{
-                type:String,
-                trim:true
-            },
-            address:{
-                type:String,
-                required:true,
-                trim:true
-            },
-            city:{
-                type:String,
-                required:true,
-                trim:true
-            },
-            postcode:{
-                type:String,
-                required:true,
-                uppercase:true,
-                trim:true
-            },
-        },
+    // delivery = we bring it to them, collection = we pick it up from them
+    type: { type: String, enum: ["delivery", "collection"], default: "delivery" },
 
-        location:{
-            lat:Number,
-            lng:Number
-        },  //for the map.  
-        customer:{
-            type:mongoose.Schema.Types.ObjectId,
-            ref:"User",
-            default:null
-        },
-        driver:{
-            type:mongoose.Schema.Types.ObjectId,
-            ref:"User",
-            default:null
-        },
-
-        weightKg:{
-            type:Number,
-            default:1
-        },
-        size:{
-            type:String,
-            enum:["small","medium","large"],
-            default:"small"
-        },
-        status:{
-            type:String,
-            enum:STATUSES,
-            default:"created"
-        },
-        deliveryDate:{
-            type:Date
-        },
-        stopNumber:{
-            type:Number
-        },
-
-        preference:{
-            option:{
-                type:String,
-                enum:["none","safe_place","neighbour"],
-                default:"none"
-            },
-            note:{
-                type:String,
-                trim:true
-            },
-
-        },
-
-        proofPhoto:{
-            type:String
-        },
-        deliveredTo:{
-            type:String
-        },
-        failedReason:{
-            type:String
-        },
-        statusHistory:[historySchema],
+    sender: {
+      name: { type: String, required: true, trim: true },
+      phone: { type: String, trim: true },
     },
-    {timestamps:true}
+
+    // for a collection, this is the address the driver collects FROM
+    recipient: {
+      name: { type: String, required: true, trim: true },
+      email: { type: String, lowercase: true, trim: true },
+      phone: { type: String, trim: true },
+      address: { type: String, required: true, trim: true },
+      city: { type: String, required: true, trim: true },
+      postcode: { type: String, required: true, uppercase: true, trim: true },
+    },
+
+    location: { lat: Number, lng: Number },
+
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    driver: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+
+    weightKg: { type: Number, default: 1 },
+    size: { type: String, enum: ["small", "medium", "large"], default: "small" },
+
+    status: { type: String, enum: STATUSES, default: "created" },
+    deliveryDate: { type: Date },
+    stopNumber: { type: Number },
+    loadedAt: { type: Date, default: null }, // when it was scanned onto the van
+
+    preference: {
+      option: { type: String, enum: ["none", "safe_place", "neighbour"], default: "none" },
+      note: { type: String, trim: true },
+    },
+
+    proofPhoto: { type: String },
+    deliveredTo: { type: String },
+    failedReason: { type: String },
+
+    statusHistory: [historySchema],
+  },
+  { timestamps: true }
 );
-const Parcel=mongoose.model("Parcel",parcelSchema);
+
+const Parcel = mongoose.model("Parcel", parcelSchema);
 export default Parcel;
