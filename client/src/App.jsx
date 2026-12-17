@@ -15,6 +15,8 @@ import Drivers from "./pages/Drivers";
 import ScanParcel from "./pages/ScanParcel";
 import DeliverParcel from "./pages/DeliverParcel";
 import AdminMap from "./pages/AdminMap";
+import RoutePage from "./pages/RoutesPage";
+import RoutesPage from "./pages/RoutesPage";
 
 const App = () => {
   return (
@@ -66,6 +68,15 @@ const App = () => {
           element={
             <ProtectedRoute roles={["admin"]}>
               <AdminMap />
+            </ProtectedRoute>
+          }
+          />
+
+           <Route 
+          path="/admin/routes"
+          element={
+            <ProtectedRoute roles={["admin"]}>
+              <RoutesPage />
             </ProtectedRoute>
           }
           />

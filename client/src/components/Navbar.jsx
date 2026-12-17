@@ -30,8 +30,11 @@ const Navbar = () => {
                 {user.role === "driver" && "My Route"}
                 {user.role === "customer" && "My Parcels"}
               </Link>
-             {user.role === "admin" && (
+              {user.role === "admin" && (
                 <>
+                  <Link to="/admin/routes" className="hover:underline">
+                    Routes
+                  </Link>
                   <Link to="/admin/drivers" className="hover:underline">
                     Drivers
                   </Link>

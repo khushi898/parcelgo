@@ -8,6 +8,7 @@ const CreateParcel = () => {
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
+    type: "delivery",
     senderName: "",
     senderPhone: "",
     name: "",
@@ -22,6 +23,8 @@ const CreateParcel = () => {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const isCollection = form.type === "collection";
+
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -32,6 +35,7 @@ const CreateParcel = () => {
     setSaving(true);
     try {
       const res = await api.post("/parcels", {
+        type: form.type,
         sender: { name: form.senderName, phone: form.senderPhone },
         recipient: {
           name: form.name,
@@ -44,7 +48,7 @@ const CreateParcel = () => {
         weightKg: Number(form.weightKg),
         size: form.size,
       });
-      navigate(`/admin/parcels/${res.data._id}`); // go straight to the label
+      navigate(`/admin/parcels/${res.data._id}`);
     } catch (err) {
       setError(err.response?.data?.message || "Could not create parcel");
     } finally {
@@ -55,23 +59,42 @@ const CreateParcel = () => {
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
       <Link to="/admin" className="text-indigo-600 text-sm">← Back to dashboard</Link>
-      <h1 className="text-2xl font-bold mt-2 mb-6">New parcel</h1>
+      <h1 className="text-2xl font-bold mt-2 mb-6">New {isCollection ? "collection" : "parcel"}</h1>
 
       {error && <p className="bg-red-100 text-red-700 p-2 rounded mb-4">{error}</p>}
 
       <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 space-y-6">
+        {/* delivery or collection */}
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { value: "delivery", label: "📦 Delivery" },
+            { value: "collection", label: "📥 Collection" },
+          ].map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => setForm({ ...form, type: t.value })}
+              className={`border rounded py-3 font-medium ${
+                form.type === t.value ? "bg-indigo-600 text-white" : "bg-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <div>
-          <h2 className="font-semibold mb-3">Sender</h2>
+          <h2 className="font-semibold mb-3">{isCollection ? "Return to (company)" : "Sender"}</h2>
           <div className="grid sm:grid-cols-2 gap-3">
-            <input name="senderName" placeholder="Sender name (e.g. Amazon UK)" value={form.senderName}
-              onChange={handleChange} className={inputClass} required />
-            <input name="senderPhone" placeholder="Sender phone" value={form.senderPhone}
+            <input name="senderName" placeholder={isCollection ? "e.g. ASOS Returns" : "e.g. Amazon UK"}
+              value={form.senderName} onChange={handleChange} className={inputClass} required />
+            <input name="senderPhone" placeholder="Phone" value={form.senderPhone}
               onChange={handleChange} className={inputClass} />
           </div>
         </div>
 
         <div>
-          <h2 className="font-semibold mb-3">Recipient</h2>
+          <h2 className="font-semibold mb-3">{isCollection ? "Collect from" : "Recipient"}</h2>
           <div className="grid sm:grid-cols-2 gap-3">
             <input name="name" placeholder="Full name" value={form.name}
               onChange={handleChange} className={inputClass} required />
@@ -105,7 +128,7 @@ const CreateParcel = () => {
           disabled={saving}
           className="w-full bg-indigo-600 text-white py-3 rounded font-medium disabled:opacity-50"
         >
-          {saving ? "Creating..." : "Create parcel & label"}
+          {saving ? "Creating..." : isCollection ? "Book collection & label" : "Create parcel & label"}
         </button>
       </form>
     </div>
