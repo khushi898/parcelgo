@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
 
 const PLACES = ["Handed to customer", "Front door", "Porch", "Back door", "Through letterbox"];
@@ -21,6 +21,8 @@ const compressImage = (file, maxSize = 1280) =>
 
 const DeliverParcel = () => {
   const { trackingNumber } = useParams();
+  const [params] = useSearchParams();
+  const scanned = params.get("scanned") || ""; // set by the handover scan
   const navigate = useNavigate();
 
   const [parcel, setParcel] = useState(null);
@@ -29,6 +31,9 @@ const DeliverParcel = () => {
   const [place, setPlace] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // the parcel was only "seen" if the scanned code matches this parcel
+  const scanOk = scanned.toUpperCase() === trackingNumber.toUpperCase();
 
   useEffect(() => {
     api
@@ -53,6 +58,7 @@ const DeliverParcel = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!scanOk) return setError("Scan the parcel before handing it over");
     if (!photo) return setError("Please take a photo first");
     if (!place.trim()) return setError("Please choose where you left it");
 
@@ -62,6 +68,7 @@ const DeliverParcel = () => {
       const formData = new FormData();
       formData.append("photo", photo, "proof.jpg");
       formData.append("deliveredTo", place.trim());
+      formData.append("scanned", scanned); // server checks this matches
 
       await api.patch(`/driver/parcels/${parcel._id}/deliver`, formData);
       navigate("/driver"); // back to the route
@@ -110,12 +117,35 @@ const DeliverParcel = () => {
         </div>
       </div>
 
-      {parcel.status !== "out_for_delivery" ? (
+      {parcel.type === "collection" ? (
+        <p className="bg-yellow-100 text-yellow-800 p-3 rounded mt-4">
+          This is a <b>collection</b>. Use <b>Scan to collect</b> on your route instead.
+        </p>
+      ) : parcel.status !== "out_for_delivery" ? (
         <p className="bg-yellow-100 text-yellow-800 p-3 rounded mt-4">
           This parcel must be <b>Out for delivery</b> before you can deliver it.
         </p>
+      ) : !scanOk ? (
+        /* 0. handover scan first */
+        <div className="bg-white rounded-lg shadow p-4 mt-4 text-center space-y-3">
+          <p className="text-3xl">📷</p>
+          <p className="font-semibold">Scan the parcel first</p>
+          <p className="text-sm text-gray-600">
+            Scan the label in front of the customer so we know it's the right parcel.
+          </p>
+          <Link
+            to={`/driver/scan?mode=handover&expect=${parcel.trackingNumber}`}
+            className="block bg-green-600 text-white py-3 rounded-lg font-semibold"
+          >
+            Scan {parcel.trackingNumber}
+          </Link>
+        </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+          <p className="bg-green-50 text-green-800 rounded-lg px-3 py-2 text-sm">
+            ✅ Parcel scanned — {scanned}
+          </p>
+
           {/* 1. photo */}
           <div className="bg-white rounded-lg shadow p-4">
             <h2 className="font-semibold mb-2">1. Take a photo</h2>
