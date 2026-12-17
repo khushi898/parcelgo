@@ -81,7 +81,7 @@ const AdminMap = () => {
     // live updates
     const socket = createSocket();
     socket.on("drivers:location", (van) => {
-      console.log("van update:", van);
+      
       setVans((prev) => ({ ...prev, [van.driverId]: van }));
     });
     socket.on("parcels:updated", loadParcels);
