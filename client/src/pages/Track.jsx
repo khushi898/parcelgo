@@ -3,23 +3,33 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../api/axios";
 import { createSocket } from "../socket";
 import LiveMap from "../components/LiveMap";
-import { STATUS_LABELS } from "../utils/status";
+import { STATUS_LABELS, COLLECTION_LABELS } from "../utils/status";
 
-const STEPS = ["Order received", "Collected", "Out for delivery", "Delivered"];
-
-const STEP_INDEX = {
+// progress steps + which step each status lights up
+const DELIVERY_STEPS = ["Order received", "Loaded in van", "Out for delivery", "Delivered"];
+const DELIVERY_INDEX = {
   created: 0,
-  collected: 1,
-  at_depot: 1,
+  at_depot: 0,
+  returned: 0,
+  loaded: 1,
   out_for_delivery: 2,
   failed: 2,
   delivered: 3,
-  returned: 1,
+};
+
+const COLLECTION_STEPS = ["Booked", "Driver on the way", "Collected", "At depot"];
+const COLLECTION_INDEX = {
+  created: 0,
+  out_for_delivery: 1,
+  failed: 1,
+  collected: 2,
+  at_depot: 3,
 };
 
 const ICONS = {
   created: "📦",
-  collected: "🚚",
+  loaded: "🚐",
+  collected: "📥",
   at_depot: "🏢",
   out_for_delivery: "🚚",
   delivered: "✅",
@@ -84,13 +94,6 @@ const Track = () => {
   const formatDay = (date) =>
     new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
-  const etaText = () => {
-    if (!data || data.status !== "out_for_delivery" || data.stopsAway === null) return null;
-    if (data.stopsAway === 0) return `${data.driverName} is on the way to you now — you're next!`;
-    const minutes = data.stopsAway * 10;
-    return `${data.driverName} is ${data.stopsAway} ${data.stopsAway === 1 ? "stop" : "stops"} away · about ${minutes} minutes`;
-  };
-
   const searchBox = (
     <form onSubmit={handleSearch} className="flex gap-2 mb-6">
       <input
@@ -120,10 +123,23 @@ const Track = () => {
     );
   }
 
-  const current = STEP_INDEX[data.status];
+  const isCollection = data.type === "collection";
+  const steps = isCollection ? COLLECTION_STEPS : DELIVERY_STEPS;
+  const current = (isCollection ? COLLECTION_INDEX : DELIVERY_INDEX)[data.status] ?? 0;
   const isFailed = data.status === "failed";
   const isOut = data.status === "out_for_delivery";
-  const canChangePreference = ["created", "collected", "at_depot"].includes(data.status);
+  const isFinished = isCollection ? ["collected", "at_depot"].includes(data.status) : data.status === "delivered";
+  const canChangePreference = !isCollection && ["created", "loaded", "at_depot"].includes(data.status);
+
+  const label = (status) => (isCollection && COLLECTION_LABELS[status]) || STATUS_LABELS[status];
+
+  const etaText = () => {
+    if (!isOut || data.stopsAway === null || data.stopsAway === undefined) return null;
+    const job = isCollection ? "to collect your parcel" : "to you";
+    if (data.stopsAway === 0) return `${data.driverName} is on the way ${job} now — you're next!`;
+    const minutes = data.stopsAway * 10;
+    return `${data.driverName} is ${data.stopsAway} ${data.stopsAway === 1 ? "stop" : "stops"} away · about ${minutes} minutes`;
+  };
 
   return (
     <div className="max-w-xl mx-auto px-4 py-8">
@@ -132,7 +148,11 @@ const Track = () => {
       {/* main status card */}
       <div className="bg-white rounded-lg shadow p-6">
         <p className="text-sm text-gray-500">
-          Parcel <span className="font-mono">{data.trackingNumber}</span> from {data.sender}
+          {isCollection ? (
+            <>📥 Collection <span className="font-mono">{data.trackingNumber}</span> · returning to {data.sender}</>
+          ) : (
+            <>Parcel <span className="font-mono">{data.trackingNumber}</span> from {data.sender}</>
+          )}
         </p>
 
         <div className="flex items-center gap-3 mt-2">
@@ -140,9 +160,9 @@ const Track = () => {
           <h1 className="text-2xl font-bold">{data.statusText}</h1>
         </div>
 
-        {data.deliveryDate && data.status !== "delivered" && (
+        {data.deliveryDate && !isFinished && (
           <p className="mt-2 text-gray-700">
-            Delivery day: <b>{formatDay(data.deliveryDate)}</b>
+            {isCollection ? "Collection day" : "Delivery day"}: <b>{formatDay(data.deliveryDate)}</b>
           </p>
         )}
 
@@ -152,13 +172,14 @@ const Track = () => {
 
         {isFailed && (
           <p className="mt-3 bg-red-50 text-red-700 rounded p-3">
-            Reason: {data.failedReason}. We'll try again soon.
+            Reason: {data.failedReason}.{" "}
+            {isCollection ? "We'll arrange another collection." : "We'll try again soon."}
           </p>
         )}
 
         {/* progress tracker */}
         <div className="flex items-center mt-6">
-          {STEPS.map((step, i) => {
+          {steps.map((step, i) => {
             const done = i <= current;
             const red = isFailed && i === current;
             return (
@@ -184,7 +205,7 @@ const Track = () => {
         </div>
       </div>
 
-      {/* LIVE MAP — only while out for delivery */}
+      {/* LIVE MAP — only while the driver is on the way */}
       {isOut && (
         <div className="bg-white rounded-lg shadow p-4 mt-4">
           <div className="flex justify-between items-center mb-3">
@@ -202,7 +223,7 @@ const Track = () => {
       )}
 
       {/* delivered: photo + where */}
-      {data.status === "delivered" && (
+      {!isCollection && data.status === "delivered" && (
         <div className="bg-white rounded-lg shadow p-6 mt-4">
           <h2 className="font-semibold mb-2">Proof of delivery</h2>
           <p className="text-gray-700 mb-3">
@@ -214,8 +235,18 @@ const Track = () => {
         </div>
       )}
 
+      {/* collection: what to do */}
+      {isCollection && !isFinished && (
+        <div className="bg-white rounded-lg shadow p-6 mt-4">
+          <h2 className="font-semibold mb-1">Getting ready for collection</h2>
+          <p className="text-gray-700 text-sm">
+            📦 Please have the parcel packed and ready. Our driver will check it and scan it before it goes in the van.
+          </p>
+        </div>
+      )}
+
       {/* delivery instructions */}
-      {data.status !== "delivered" && (
+      {!isCollection && data.status !== "delivered" && (
         <div className="bg-white rounded-lg shadow p-6 mt-4">
           <h2 className="font-semibold mb-1">Delivery instructions</h2>
           {data.preference?.option && data.preference.option !== "none" ? (
@@ -239,7 +270,7 @@ const Track = () => {
         <ul className="space-y-3">
           {data.timeline.map((item, i) => (
             <li key={i} className={`border-l-4 pl-3 text-sm ${i === 0 ? "border-indigo-600" : "border-gray-200"}`}>
-              <p className="font-medium">{STATUS_LABELS[item.status]}</p>
+              <p className="font-medium">{label(item.status)}</p>
               {item.note && <p className="text-gray-600">{item.note}</p>}
               <p className="text-gray-400 text-xs">
                 {item.at ? new Date(item.at).toLocaleString("en-GB") : ""}

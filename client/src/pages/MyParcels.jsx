@@ -10,6 +10,14 @@ const OPTIONS = [
   { value: "neighbour", label: "🏠 Neighbour" },
 ];
 
+// instructions can only change before the van leaves (same rule as the server)
+const CHANGEABLE = ["created", "loaded", "at_depot"];
+
+// finished = delivered, or a collection that's been picked up
+const isDone = (p) =>
+  ["delivered", "returned"].includes(p.status) ||
+  (p.type === "collection" && ["collected", "at_depot"].includes(p.status));
+
 // the form for one parcel — keeps its own state
 const PreferenceForm = ({ parcel, onSaved }) => {
   const [option, setOption] = useState(parcel.preference?.option || "none");
@@ -100,8 +108,8 @@ const MyParcels = () => {
     setTimeout(() => setMessage(""), 3000);
   };
 
-  const active = parcels.filter((p) => !["delivered", "returned"].includes(p.status));
-  const done = parcels.filter((p) => ["delivered", "returned"].includes(p.status));
+  const active = parcels.filter((p) => !isDone(p));
+  const done = parcels.filter(isDone);
 
   const formatDay = (date) =>
     date
@@ -109,33 +117,47 @@ const MyParcels = () => {
       : "Not scheduled yet";
 
   const ParcelCard = ({ p }) => {
-    const canChange = ["created", "collected", "at_depot"].includes(p.status);
+    const isCollection = p.type === "collection";
+    const canChange = !isCollection && CHANGEABLE.includes(p.status);
     const pref = p.preference;
+
+    // the line under the header
+    let info;
+    if (isCollection && isDone(p)) info = <>📥 Collected — on its way back to {p.sender.name}</>;
+    else if (p.status === "delivered") info = <>✅ Delivered{p.deliveredTo && ` · ${p.deliveredTo}`}</>;
+    else
+      info = (
+        <>
+          📅 {isCollection ? "Collection" : "Delivery"}: {formatDay(p.deliveryDate)}
+          {p.driver && ` · Driver: ${p.driver.name.split(" ")[0]}`}
+        </>
+      );
 
     return (
       <div className="bg-white rounded-lg shadow p-4">
         <div className="flex justify-between items-start gap-2">
           <div>
-            <p className="font-mono font-medium">{p.trackingNumber}</p>
-            <p className="text-sm text-gray-500">From {p.sender.name}</p>
+            <p className="font-mono font-medium">
+              {isCollection ? "📥" : "📦"} {p.trackingNumber}
+            </p>
+            <p className="text-sm text-gray-500">
+              {isCollection ? `Collection · returning to ${p.sender.name}` : `From ${p.sender.name}`}
+            </p>
           </div>
-          <StatusBadge status={p.status} />
+          <StatusBadge status={p.status} type={p.type} />
         </div>
 
-        <p className="text-sm text-gray-700 mt-2">
-          {p.status === "delivered" ? (
-            <>✅ Delivered{p.deliveredTo && ` · ${p.deliveredTo}`}</>
-          ) : (
-            <>
-              📅 {formatDay(p.deliveryDate)}
-              {p.driver && ` · Driver: ${p.driver.name.split(" ")[0]}`}
-            </>
-          )}
-        </p>
+        <p className="text-sm text-gray-700 mt-2">{info}</p>
 
-        {pref?.option && pref.option !== "none" && (
+        {!isCollection && pref?.option && pref.option !== "none" && (
           <p className="text-sm mt-2 bg-yellow-50 border border-yellow-300 text-yellow-800 rounded p-2">
             📌 {pref.option === "safe_place" ? "Safe place" : "Neighbour"}: {pref.note}
+          </p>
+        )}
+
+        {isCollection && !isDone(p) && (
+          <p className="text-sm mt-2 bg-blue-50 text-blue-800 rounded p-2">
+            📦 Please have the parcel packed and ready for the driver.
           </p>
         )}
 
@@ -156,7 +178,7 @@ const MyParcels = () => {
           )}
         </div>
 
-        {!canChange && !["delivered", "returned"].includes(p.status) && (
+        {!isCollection && !canChange && !isDone(p) && (
           <p className="text-xs text-gray-400 mt-2">
             Instructions can't be changed now — your parcel is already on its way.
           </p>
@@ -172,7 +194,7 @@ const MyParcels = () => {
   return (
     <div className="max-w-xl mx-auto px-4 py-8">
       <h1 className="text-2xl font-bold">My Parcels</h1>
-      <p className="text-gray-600 text-sm mb-6">Parcels sent to {user.email}</p>
+      <p className="text-gray-600 text-sm mb-6">Deliveries and collections for {user.email}</p>
 
       {error && <p className="bg-red-100 text-red-700 p-2 rounded mb-4">{error}</p>}
       {message && <p className="bg-green-100 text-green-700 p-2 rounded mb-4">{message}</p>}
@@ -182,14 +204,14 @@ const MyParcels = () => {
           <p className="text-4xl mb-2">📭</p>
           <p className="font-medium">No parcels yet</p>
           <p className="text-gray-500 text-sm">
-            When someone sends a parcel to {user.email}, it will appear here.
+            When someone sends you a parcel or books a collection, it will appear here.
           </p>
         </div>
       )}
 
       {active.length > 0 && (
         <>
-          <h2 className="font-semibold mb-3">On the way ({active.length})</h2>
+          <h2 className="font-semibold mb-3">In progress ({active.length})</h2>
           <div className="space-y-3 mb-8">
             {active.map((p) => (
               <ParcelCard key={p._id} p={p} />
@@ -200,7 +222,7 @@ const MyParcels = () => {
 
       {done.length > 0 && (
         <>
-          <h2 className="font-semibold mb-3 text-gray-500">Delivered ({done.length})</h2>
+          <h2 className="font-semibold mb-3 text-gray-500">Completed ({done.length})</h2>
           <div className="space-y-3 opacity-80">
             {done.map((p) => (
               <ParcelCard key={p._id} p={p} />
