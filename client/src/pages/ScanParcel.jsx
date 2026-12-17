@@ -1,196 +1,156 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Html5Qrcode } from "html5-qrcode";
 import api from "../api/axios";
-import StatusBadge from "../components/StatusBadge";
 
-// which buttons each status gets (same rules as the backend)
-const ACTIONS = {
-  created: [{ status: "collected", label: "✅ Collected", style: "bg-blue-600" }],
-  collected: [
-    { status: "out_for_delivery", label: "🚚 Out for delivery", style: "bg-yellow-500" },
-    { status: "at_depot", label: "🏢 At depot", style: "bg-purple-600" },
-  ],
-  at_depot: [{ status: "out_for_delivery", label: "🚚 Out for delivery", style: "bg-yellow-500" }],
-  out_for_delivery: [{ status: "failed", label: "❌ Failed", style: "bg-red-600" }],
-  failed: [
-    { status: "out_for_delivery", label: "🔁 Try again", style: "bg-yellow-500" },
-    { status: "returned", label: "↩️ Return to sender", style: "bg-orange-600" },
-  ],
+const MODES = {
+  load: { title: "📦 Load van", hint: "Scan each parcel as it goes into the van", action: "load", done: "Loaded" },
+  collect: { title: "📥 Collect parcel", hint: "Check the parcel, then scan it before it goes in the van", action: "collect", done: "Collected" },
+  unload: { title: "🏁 Unload at depot", hint: "Scan collections and failed parcels as you take them off", action: "unload", done: "Back at depot" },
+  handover: { title: "🤝 Handover scan", hint: "Scan the parcel in front of the customer" },
+};
+
+// only one camera at a time: a new start waits for the last stop
+let cameraStopped = Promise.resolve();
+
+// works if the QR holds just "PG12345678" or a full tracking link
+const cleanCode = (text) => {
+  const up = String(text).toUpperCase();
+  const match = up.match(/PG\d{8}/);
+  return match ? match[0] : up.trim();
 };
 
 const ScanParcel = () => {
-  const scannerRef = useRef(null);
-  const [scanning, setScanning] = useState(false);
-  const [code, setCode] = useState("");
-  const [parcel, setParcel] = useState(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [params] = useSearchParams();
+  const mode = params.get("mode");
+  const expect = params.get("expect"); // the parcel we are looking for (optional)
+  const config = MODES[mode];
+  const navigate = useNavigate();
 
-  const stopScanner = async () => {
-    try {
-      if (scannerRef.current?.isScanning) await scannerRef.current.stop();
-    } catch {
-      // already stopped
-    }
-    setScanning(false);
+  const [results, setResults] = useState([]);
+  const [typed, setTyped] = useState("");
+  const [cameraError, setCameraError] = useState("");
+  const lastScan = useRef({ code: "", time: 0 });
+  const handleRef = useRef(null);
+
+  const addResult = (ok, text) => {
+    setResults((prev) => [{ ok, text, id: Date.now() }, ...prev].slice(0, 8));
+    navigator.vibrate?.(ok ? 100 : [100, 80, 100]);
   };
 
-  // turn the camera off when leaving this page
-  useEffect(() => {
-    return () => {
-      stopScanner();
-    };
-  }, []);
+  const handleCode = async (raw) => {
+    const code = cleanCode(raw);
+    if (!code) return;
 
-  const findParcel = async (trackingNumber) => {
-    setError("");
-    setParcel(null);
+    // camera sees the same QR many times a second, so ignore repeats for 3s
+    const now = Date.now();
+    if (code === lastScan.current.code && now - lastScan.current.time < 3000) return;
+    lastScan.current = { code, time: now };
+
+    if (expect && code !== expect.toUpperCase()) {
+      addResult(false, `❌ ${code} is the wrong parcel — looking for ${expect}`);
+      return;
+    }
+
+    if (mode === "handover") {
+      navigate(`/driver/deliver/${code}?scanned=${code}`);
+      return;
+    }
+
     try {
-      const res = await api.get(`/driver/parcels/scan/${trackingNumber.trim()}`);
-      setParcel(res.data);
+      const res = await api.post("/driver/scan", { trackingNumber: code, action: config.action });
+      addResult(true, `✅ ${code} — ${res.data.message || config.done}`);
+      if (mode === "collect" && expect) setTimeout(() => navigate("/driver"), 1200);
     } catch (err) {
-      setError(err.response?.data?.message || "Parcel not found");
+      const msg = err.response?.data?.message || "Could not scan";
+      addResult(false, msg.startsWith("❌") ? msg : `❌ ${code} — ${msg}`);
     }
   };
+  handleRef.current = handleCode;
 
-  const startScanner = async () => {
-    setError("");
-    setParcel(null);
-    try {
-      const scanner = new Html5Qrcode("reader");
-      scannerRef.current = scanner;
-      await scanner.start(
+  useEffect(() => {
+    if (!config) return;
+    setCameraError("");
+
+    let cancelled = false;
+    let scanner = null;
+
+    const started = cameraStopped.then(() => {
+      if (cancelled) return; // StrictMode's first run gets cancelled here
+      scanner = new Html5Qrcode("reader");
+      return scanner.start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: 220 },
-        async (text) => {
-          await stopScanner();
-          findParcel(text);
-        },
+        { fps: 10, qrbox: 230 },
+        (text) => handleRef.current(text),
         () => {}
       );
-      setScanning(true);
-    } catch {
-      setError("Could not open the camera. Allow camera access, or type the number below.");
-    }
-  };
+    }).catch(() => setCameraError("Camera not available — type the tracking number below"));
 
-  const handleManual = (e) => {
+    return () => {
+      cancelled = true;
+      cameraStopped = started
+        .then(() => scanner?.isScanning && scanner.stop())
+        .then(() => scanner?.clear())
+        .catch(() => {});
+    };
+  }, [mode]);
+
+  const submitTyped = (e) => {
     e.preventDefault();
-    if (code.trim()) findParcel(code);
+    lastScan.current = { code: "", time: 0 };
+    handleCode(typed);
+    setTyped("");
   };
 
-  const handleStatus = async (status) => {
-    let note = "";
-    if (status === "failed") {
-      note = window.prompt("Why did the delivery fail? e.g. No one home");
-      if (!note) return;
-    }
-
-    setBusy(true);
-    setError("");
-    try {
-      const res = await api.patch(`/driver/parcels/${parcel._id}/status`, { status, note });
-      setParcel(res.data);
-    } catch (err) {
-      setError(err.response?.data?.message || "Could not update parcel");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const finished = parcel && ["delivered", "returned"].includes(parcel.status);
+  // no mode → let the driver pick
+  if (!config) {
+    return (
+      <div className="max-w-md mx-auto p-4 space-y-3">
+        <h1 className="text-xl font-bold">What are you scanning?</h1>
+        {Object.entries(MODES).map(([key, m]) => (
+          <Link key={key} to={`/driver/scan?mode=${key}`} className="block bg-white rounded-xl shadow p-4">
+            <p className="font-semibold">{m.title}</p>
+            <p className="text-sm text-gray-500">{m.hint}</p>
+          </Link>
+        ))}
+        <Link to="/driver" className="block text-center text-blue-600 pt-2">← Back to route</Link>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-md mx-auto px-4 py-6">
-      <Link to="/driver" className="text-indigo-600 text-sm">← Back to my route</Link>
-      <h1 className="text-2xl font-bold mt-2 mb-4">Scan parcel</h1>
-
-      {/* camera appears here */}
-      <div id="reader" className="w-full rounded-lg overflow-hidden bg-black" />
-
-      {!scanning ? (
-        <button
-          onClick={startScanner}
-          className="w-full bg-indigo-600 text-white py-3 rounded-lg font-medium mt-3"
-        >
-          📷 {parcel ? "Scan next" : "Start camera"}
-        </button>
-      ) : (
-        <button
-          onClick={stopScanner}
-          className="w-full bg-gray-600 text-white py-3 rounded-lg font-medium mt-3"
-        >
-          Stop camera
-        </button>
+    <div className="max-w-md mx-auto p-4 space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold">{config.title}</h1>
+        <Link to="/driver" className="text-blue-600 text-sm">← Route</Link>
+      </div>
+      <p className="text-sm text-gray-600">{config.hint}</p>
+      {expect && (
+        <p className="bg-blue-50 text-blue-800 rounded-lg px-3 py-2 text-sm">
+          Looking for <span className="font-mono font-semibold">{expect}</span>
+        </p>
       )}
 
-      {/* type it instead */}
-      <form onSubmit={handleManual} className="flex gap-2 mt-3">
+      <div id="reader" className="w-full rounded-xl overflow-hidden bg-black min-h-60" />
+      {cameraError && <p className="text-amber-700 text-sm">{cameraError}</p>}
+
+      <form onSubmit={submitTyped} className="flex gap-2">
         <input
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="Or type tracking number"
-          className="flex-1 border rounded px-3 py-2 uppercase bg-white"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          placeholder="Or type PG12345678"
+          className="flex-1 border rounded-lg px-3 py-2 uppercase"
         />
-        <button className="bg-gray-800 text-white px-4 rounded font-medium">Find</button>
+        <button className="bg-blue-600 text-white px-4 rounded-lg">Go</button>
       </form>
 
-      {error && <p className="bg-red-100 text-red-700 p-2 rounded mt-4 text-sm">{error}</p>}
-
-      {/* scanned parcel */}
-      {parcel && (
-        <div className="bg-white rounded-lg shadow p-4 mt-4">
-          <div className="flex justify-between items-start gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold">
-                {parcel.stopNumber}
-              </div>
-              <div>
-                <p className="font-semibold">{parcel.recipient.name}</p>
-                <p className="text-xs text-gray-400 font-mono">{parcel.trackingNumber}</p>
-              </div>
-            </div>
-            <StatusBadge status={parcel.status} />
-          </div>
-
-          <p className="text-sm text-gray-600 mt-3">{parcel.recipient.address}</p>
-          <p className="text-sm text-gray-600">
-            {parcel.recipient.city} · <span className="font-bold">{parcel.recipient.postcode}</span>
+      <div className="space-y-2">
+        {results.map((r) => (
+          <p key={r.id} className={`rounded-lg px-3 py-2 text-sm ${r.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>
+            {r.text}
           </p>
-
-          {parcel.preference?.option && parcel.preference.option !== "none" && (
-            <p className="mt-3 bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm rounded p-2">
-              📌 {parcel.preference.option === "safe_place" ? "Safe place" : "Neighbour"}: {parcel.preference.note}
-            </p>
-          )}
-
-          {finished ? (
-            <p className="mt-3 text-green-700 font-medium">This parcel is finished ✅</p>
-          ) : (
-            <div className="flex flex-wrap gap-2 mt-3">
-              {parcel.status === "out_for_delivery" && (
-                <Link
-                  to={`/driver/deliver/${parcel.trackingNumber}`}
-                  className="flex-1 text-center bg-green-600 text-white rounded py-2 text-sm font-medium"
-                >
-                  📷 Deliver
-                </Link>
-              )}
-              {(ACTIONS[parcel.status] || []).map((a) => (
-                <button
-                  key={a.status}
-                  onClick={() => handleStatus(a.status)}
-                  disabled={busy}
-                  className={`flex-1 ${a.style} text-white rounded py-2 text-sm font-medium disabled:opacity-50`}
-                >
-                  {busy ? "..." : a.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        ))}
+      </div>
     </div>
   );
 };

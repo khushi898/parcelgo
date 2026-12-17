@@ -1,208 +1,249 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../api/axios";
-import StatusBadge from "../components/StatusBadge";
+import { createSocket } from "../socket";
 import LocationSharer from "../components/LocationSharer";
+import StatusBadge from "../components/StatusBadge";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const FINISHED = ["delivered", "collected", "failed", "at_depot"];
 
-// which buttons each status gets (matches the backend rules)
-const ACTIONS = {
-  created: [{ status: "collected", label: "✅ Collected", style: "bg-blue-600" }],
-  collected: [
-    { status: "out_for_delivery", label: "🚚 Out for delivery", style: "bg-yellow-500" },
-    { status: "at_depot", label: "🏢 At depot", style: "bg-purple-600" },
-  ],
-  at_depot: [{ status: "out_for_delivery", label: "🚚 Out for delivery", style: "bg-yellow-500" }],
-  out_for_delivery: [{ status: "failed", label: "❌ Failed", style: "bg-red-600" }],
-  failed: [
-    { status: "out_for_delivery", label: "🔁 Try again", style: "bg-yellow-500" },
-    { status: "returned", label: "↩️ Return to sender", style: "bg-orange-600" },
-  ],
+const isLoaded = (p) => Boolean(p.loadedAt) || ["out_for_delivery", "delivered", "failed"].includes(p.status);
+
+// many parcels at one address = one stop
+const groupStops = (parcels) => {
+  const map = {};
+  parcels.forEach((p) => {
+    const key = p.stopNumber || 0;
+    if (!map[key]) {
+      map[key] = { stopNumber: key, name: p.recipient?.name, address: p.recipient?.address, postcode: p.recipient?.postcode, parcels: [] };
+    }
+    map[key].parcels.push(p);
+  });
+  return Object.values(map).sort((a, b) => a.stopNumber - b.stopNumber);
 };
 
 const DriverRoute = () => {
-  const [date, setDate] = useState(today());
-  const [route, setRoute] = useState({ total: 0, delivered: 0, parcels: [] });
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [busyId, setBusyId] = useState(null);
+  const [message, setMessage] = useState("");
+  const [starting, setStarting] = useState(false);
 
-  const loadRoute = async () => {
+  const load = useCallback(async () => {
     try {
-      const res = await api.get(`/driver/parcels?date=${date}`);
-      setRoute(res.data);
+      const res = await api.get("/driver/parcels");
+      setData(res.data);
+      setError("");
     } catch (err) {
       setError(err.response?.data?.message || "Could not load your route");
-    } finally {
-      setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    setLoading(true);
-    loadRoute();
-  }, [date]);
+    load();
+  }, [load]);
 
-  const handleStatus = async (parcel, status) => {
-    let note = "";
-    if (status === "failed") {
-      note = window.prompt("Why did the delivery fail? e.g. No one home");
-      if (!note) return;
-    }
+  // live: admin assigns a parcel or a scan happens → reload
+  useEffect(() => {
+    const socket = createSocket();
+    socket.on("route:updated", load);
+    socket.on("parcel:updated", load);
+    return () => socket.disconnect();
+  }, [load]);
 
-    setBusyId(parcel._id);
-    setError("");
+  const startRoute = async () => {
+    setStarting(true);
+    setMessage("");
     try {
-      await api.patch(`/driver/parcels/${parcel._id}/status`, { status, note });
-      await loadRoute();
+      const res = await api.post("/driver/start-route");
+      setMessage(res.data.message || "Route started 🚚");
+      load();
     } catch (err) {
-      setError(err.response?.data?.message || "Could not update parcel");
+      setMessage(err.response?.data?.message || "Could not start route");
     } finally {
-      setBusyId(null);
+      setStarting(false);
     }
   };
 
-  const percent = route.total ? Math.round((route.delivered / route.total) * 100) : 0;
-  const failed = route.parcels.filter((p) => p.status === "failed").length;
-  const nextStop = route.parcels.find((p) => p.status === "out_for_delivery");
+  const changeStatus = async (p, status) => {
+    let note = "";
+    if (status === "failed") {
+      note = window.prompt("Why couldn't you finish this? (e.g. No answer)");
+      if (!note) return;
+    }
+    try {
+      await api.patch(`/driver/parcels/${p._id}/status`, { status, note });
+      load();
+    } catch (err) {
+      setMessage(err.response?.data?.message || "Could not update parcel");
+    }
+  };
+
+  if (error) return <p className="p-4 text-red-600">{error}</p>;
+  if (!data) return <p className="p-4">Loading your route...</p>;
+
+  const parcels = data.parcels || [];
+  const started = data.routeStarted;
+  const stops = groupStops(parcels);
+  const deliveries = parcels.filter((p) => p.type !== "collection");
+  const loadedCount = deliveries.filter(isLoaded).length;
+  const allLoaded = loadedCount === deliveries.length;
+  const finishedCount = parcels.filter((p) => FINISHED.includes(p.status)).length;
+  const toUnload = parcels.filter((p) => ["collected", "failed"].includes(p.status));
+
+  if (parcels.length === 0) {
+    return (
+      <div className="max-w-md mx-auto p-4 text-center">
+        <p className="text-4xl">☕</p>
+        <p className="font-semibold mt-2">No parcels on your route today</p>
+      </div>
+    );
+  }
+
+  const actions = (p) => {
+    const tn = p.trackingNumber;
+
+    if (p.status === "out_for_delivery" && p.type !== "collection") {
+      return (
+        <div className="flex gap-2 mt-2">
+          <Link to={`/driver/scan?mode=handover&expect=${tn}`} className="flex-1 text-center bg-green-600 text-white rounded-lg py-2 text-sm">
+            📷 Scan & deliver
+          </Link>
+          <button onClick={() => changeStatus(p, "failed")} className="px-3 border border-red-300 text-red-600 rounded-lg text-sm">
+            Failed
+          </button>
+        </div>
+      );
+    }
+
+    if (p.status === "out_for_delivery" && p.type === "collection") {
+      return (
+        <div className="flex gap-2 mt-2">
+          <Link to={`/driver/scan?mode=collect&expect=${tn}`} className="flex-1 text-center bg-gray-900 text-white rounded-lg py-2 text-sm">
+            📷 Scan to collect
+          </Link>
+          <button onClick={() => changeStatus(p, "failed")} className="px-3 border border-red-300 text-red-600 rounded-lg text-sm">
+            Failed
+          </button>
+        </div>
+      );
+    }
+
+    if (p.status === "failed") {
+      return (
+        <button onClick={() => changeStatus(p, "out_for_delivery")} className="mt-2 text-sm text-blue-600">
+          ↩ Try again
+        </button>
+      );
+    }
+
+    if (!started && p.type !== "collection") {
+      return <p className="mt-1 text-xs">{isLoaded(p) ? "✅ In van" : "⏳ Not loaded yet"}</p>;
+    }
+
+    if (!started && p.type === "collection") {
+      return <p className="mt-1 text-xs text-gray-500">📥 Collect when you're on the road</p>;
+    }
+
+    return null;
+  };
 
   return (
-    <div className="max-w-md mx-auto px-4 py-6">
-      {/* header */}
-      <div className="flex justify-between items-center mb-3">
-        <h1 className="text-2xl font-bold">My Route</h1>
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="border rounded px-2 py-1 bg-white text-sm"
-        />
+    <div className="max-w-md mx-auto p-4 space-y-4">
+      {/* summary */}
+      <div className="bg-white rounded-xl shadow p-4">
+        <h1 className="text-xl font-bold">Today's route</h1>
+        <p className="text-gray-600 text-sm">
+          {parcels.length} parcels · {stops.length} stops
+          {data.collections > 0 && ` · ${data.collections} collection(s)`}
+        </p>
+
+        {!started ? (
+          <div className="mt-4 space-y-3">
+            <div>
+              <div className="flex justify-between text-sm">
+                <span className="font-semibold">1. Load the van</span>
+                <span>{loadedCount}/{deliveries.length}</span>
+              </div>
+              <div className="h-2 bg-gray-200 rounded-full mt-1">
+                <div
+                  className="h-2 bg-blue-600 rounded-full"
+                  style={{ width: `${deliveries.length ? (loadedCount / deliveries.length) * 100 : 100}%` }}
+                />
+              </div>
+            </div>
+
+            <Link to="/driver/scan?mode=load" className="block text-center bg-blue-600 text-white rounded-lg py-3 font-semibold">
+              📦 Scan to load van
+            </Link>
+
+            <button
+              onClick={startRoute}
+              disabled={!allLoaded || starting}
+              className="w-full rounded-lg py-3 font-semibold bg-green-600 text-white disabled:bg-gray-300 disabled:text-gray-600"
+            >
+              {starting ? "Starting..." : allLoaded ? "🚚 2. Start route" : `🔒 Load ${deliveries.length - loadedCount} more to start`}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <div>
+              <div className="flex justify-between text-sm">
+                <span className="font-semibold">🚚 On the road</span>
+                <span>{finishedCount}/{parcels.length} done</span>
+              </div>
+              <div className="h-2 bg-gray-200 rounded-full mt-1">
+                <div className="h-2 bg-green-600 rounded-full" style={{ width: `${(finishedCount / parcels.length) * 100}%` }} />
+              </div>
+            </div>
+            <LocationSharer />
+          </div>
+        )}
+
+        {message && <p className="mt-3 text-sm bg-gray-100 rounded-lg px-3 py-2">{message}</p>}
       </div>
 
-      {/* scan button */}
-      <Link
-        to="/driver/scan"
-        className="block w-full text-center bg-indigo-600 text-white py-3 rounded-lg font-medium mb-4"
-      >
-        📷 Scan parcel
-      </Link>
-      <LocationSharer />
-
-      {/* progress */}
-      <div className="bg-white rounded-lg shadow p-4 mb-4">
-        <div className="flex justify-between text-sm mb-2">
-          <span className="font-medium">
-            {route.delivered} of {route.total} delivered
-          </span>
-          {failed > 0 && <span className="text-red-600">{failed} failed</span>}
-        </div>
-        <div className="w-full bg-gray-200 rounded-full h-3">
-          <div className="bg-green-500 h-3 rounded-full transition-all" style={{ width: `${percent}%` }} />
-        </div>
-      </div>
-
-      {error && <p className="bg-red-100 text-red-700 p-2 rounded mb-4 text-sm">{error}</p>}
-
-      {loading && <p>Loading...</p>}
-
-      {!loading && route.parcels.length === 0 && (
-        <p className="text-center text-gray-500 py-10">No parcels for this day 🎉</p>
+      {/* back at depot */}
+      {started && toUnload.length > 0 && (
+        <Link to="/driver/scan?mode=unload" className="block bg-amber-100 text-amber-900 rounded-xl p-4">
+          <p className="font-semibold">🏁 Back at the depot?</p>
+          <p className="text-sm">Unload {toUnload.length} parcel(s) — collections and failed deliveries</p>
+        </Link>
       )}
 
       {/* stops */}
-      <div className="space-y-3">
-        {route.parcels.map((p) => {
-          const isNext = nextStop && nextStop._id === p._id;
-          const finished = ["delivered", "returned"].includes(p.status);
-
-          return (
-            <div
-              key={p._id}
-              className={`bg-white rounded-lg shadow p-4 ${isNext ? "ring-2 ring-indigo-600" : ""} ${
-                finished ? "opacity-60" : ""
-              }`}
-            >
-              {isNext && <p className="text-xs font-bold text-indigo-600 mb-1">NEXT STOP</p>}
-
-              <div className="flex gap-3">
-                <div className="w-10 h-10 shrink-0 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold">
-                  {p.stopNumber}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex justify-between items-start gap-2">
-                    <p className="font-semibold truncate">{p.recipient.name}</p>
-                    <StatusBadge status={p.status} />
-                  </div>
-                  <p className="text-sm text-gray-600">{p.recipient.address}</p>
-                  <p className="text-sm text-gray-600">
-                    {p.recipient.city} · <span className="font-bold">{p.recipient.postcode}</span>
-                  </p>
-                  <p className="text-xs text-gray-400 font-mono mt-1">{p.trackingNumber}</p>
-                </div>
-              </div>
-
-              {p.preference?.option && p.preference.option !== "none" && (
-                <p className="mt-3 bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm rounded p-2">
-                  📌 {p.preference.option === "safe_place" ? "Safe place" : "Neighbour"}: {p.preference.note}
+      {stops.map((stop) => {
+        const stopDone = stop.parcels.every((p) => FINISHED.includes(p.status));
+        return (
+          <div key={stop.stopNumber} className={`bg-white rounded-xl shadow p-4 ${stopDone ? "opacity-50" : ""}`}>
+            <div className="flex gap-3">
+              <span className="w-8 h-8 shrink-0 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
+                {stop.stopNumber}
+              </span>
+              <div>
+                <p className="font-semibold">{stop.address}</p>
+                <p className="text-sm text-gray-500">
+                  {stop.postcode} · {stop.name}
+                  {stop.parcels.length > 1 && ` · ${stop.parcels.length} parcels`}
                 </p>
-              )}
-
-              {p.status === "failed" && p.failedReason && (
-                <p className="mt-2 text-sm text-red-600">Failed: {p.failedReason}</p>
-              )}
-
-              {p.status === "delivered" && p.deliveredTo && (
-                <p className="mt-2 text-sm text-green-700">✅ Left: {p.deliveredTo}</p>
-              )}
-
-              {!finished && (
-                <div className="flex gap-2 mt-3">
-                  {p.recipient.phone && (
-                    <a href={`tel:${p.recipient.phone}`} className="flex-1 text-center border rounded py-2 text-sm font-medium">
-                      📞 Call
-                    </a>
-                  )}
-                  {p.location?.lat && (
-                    <a
-                      href={`https://www.google.com/maps/dir/?api=1&destination=${p.location.lat},${p.location.lng}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex-1 text-center border rounded py-2 text-sm font-medium"
-                    >
-                      🧭 Navigate
-                    </a>
-                  )}
-                </div>
-              )}
-
-              {!finished && (
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {p.status === "out_for_delivery" && (
-                    <Link
-                      to={`/driver/deliver/${p.trackingNumber}`}
-                      className="flex-1 text-center bg-green-600 text-white rounded py-2 text-sm font-medium"
-                    >
-                      📷 Deliver
-                    </Link>
-                  )}
-                  {(ACTIONS[p.status] || []).map((a) => (
-                    <button
-                      key={a.status}
-                      onClick={() => handleStatus(p, a.status)}
-                      disabled={busyId === p._id}
-                      className={`flex-1 ${a.style} text-white rounded py-2 text-sm font-medium disabled:opacity-50`}
-                    >
-                      {busyId === p._id ? "..." : a.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              </div>
             </div>
-          );
-        })}
-      </div>
+
+            <div className="mt-3 space-y-3">
+              {stop.parcels.map((p) => (
+                <div key={p._id} className="border-t pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm">
+                      {p.type === "collection" ? "📥" : "📦"} {p.trackingNumber}
+                    </span>
+                    <StatusBadge status={p.status} type={p.type} />
+                  </div>
+                  {actions(p)}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 };
