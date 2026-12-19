@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { createSocket } from "../socket";
+
+// native plugin: keeps tracking with the screen off (Android app only)
+const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
+const isApp = Capacitor.isNativePlatform(); // true in the Android app, false on the website
 
 const LocationSharer = () => {
   const [sharing, setSharing] = useState(false);
@@ -8,37 +13,75 @@ const LocationSharer = () => {
   const watchRef = useRef(null);
 
   const stop = () => {
-    if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current);
+    if (watchRef.current !== null) {
+      if (isApp) BackgroundGeolocation.removeWatcher({ id: watchRef.current });
+      else navigator.geolocation.clearWatch(watchRef.current);
+    }
     watchRef.current = null;
     socketRef.current?.disconnect();
     socketRef.current = null;
     setSharing(false);
   };
 
-  const start = () => {
+  // same for app and website: send the position to the server
+  const send = (lat, lng) => {
+    socketRef.current?.emit("driver:location", { lat, lng });
+    setStatus(`Last sent at ${new Date().toLocaleTimeString("en-GB")}`);
+  };
+
+  // Android app → background GPS with a "ParcelGo — on the road" notification
+  const startApp = async () => {
+    try {
+      watchRef.current = await BackgroundGeolocation.addWatcher(
+        {
+          backgroundTitle: "ParcelGo — on the road",
+          backgroundMessage: "Sharing your location with customers",
+          requestPermissions: true,
+          stale: false,
+          distanceFilter: 10, // only send when the van moves 10+ metres
+        },
+        (location, error) => {
+          if (error) {
+            setStatus(
+              error.code === "NOT_AUTHORIZED"
+                ? "Location permission is off — allow it in Settings"
+                : `Location error: ${error.message}`
+            );
+            stop();
+            return;
+          }
+          send(location.latitude, location.longitude);
+        }
+      );
+    } catch (err) {
+      setStatus(`Location error: ${err.message}`);
+      stop();
+    }
+  };
+
+  // website → normal browser location (stops when the tab is hidden)
+  const startWeb = () => {
     if (!navigator.geolocation) {
       setStatus("This device can't share location");
+      stop();
       return;
     }
-
-    const socket = createSocket();
-    socketRef.current = socket;
-
     watchRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        socket.emit("driver:location", { lat: latitude, lng: longitude });
-        setStatus(`Last sent at ${new Date().toLocaleTimeString("en-GB")}`);
-      },
+      (pos) => send(pos.coords.latitude, pos.coords.longitude),
       (err) => {
         setStatus(`Location error: ${err.message}`);
         stop();
       },
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
     );
+  };
 
+  const start = () => {
+    socketRef.current = createSocket();
     setSharing(true);
     setStatus("Finding your location...");
+    if (isApp) startApp();
+    else startWeb();
   };
 
   // stop sharing when the driver leaves the page
@@ -66,7 +109,9 @@ const LocationSharer = () => {
       </div>
       {!sharing && (
         <p className="text-xs text-gray-400 mt-2">
-          Customers can see you on a map while their parcel is out for delivery.
+          {isApp
+            ? "Keeps sharing while your screen is off — you'll see a ParcelGo notification."
+            : "Customers can see you on a map while their parcel is out for delivery."}
         </p>
       )}
     </div>
