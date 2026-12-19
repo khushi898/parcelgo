@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ParcelGo</string>
+    <string name="title_activity_main">ParcelGo</string>
+    <string name="package_name">com.khushi.parcelgo</string>
+    <string name="custom_url_scheme">com.khushi.parcelgo</string>
+</resources>
