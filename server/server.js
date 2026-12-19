@@ -15,9 +15,20 @@ import setupSocket from "./socket/index.js";
 dotenv.config();
 connectDB();
 
+// who is allowed to talk to the API:
+// - the website (CLIENT_URL, can be several separated by commas)
+// - the Android app (Capacitor runs the app at https://localhost)
+const allowedOrigins = [
+  ...(process.env.CLIENT_URL || "").split(",").map((url) => url.trim()),
+  "https://localhost",
+  "capacitor://localhost",
+].filter(Boolean);
+
+const corsOptions = { origin: allowedOrigins };
+
 const app = express();
 
-app.use(cors({ origin: process.env.CLIENT_URL }));
+app.use(cors(corsOptions));
 app.use(express.json());
 
 app.get("/api/health", (req, res) => {
@@ -40,9 +51,7 @@ app.use((err, req, res, next) => {
 const server = http.createServer(app);
 
 // real-time connection on the same server
-const io = new Server(server, {
-  cors: { origin: process.env.CLIENT_URL },
-});
+const io = new Server(server, { cors: corsOptions });
 setupSocket(io);
 app.set("io", io); // so controllers can send live updates
 
