@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { createSocket } from "../socket";
 
 // native plugin: keeps tracking with the screen off (Android app only)
@@ -31,6 +32,13 @@ const LocationSharer = () => {
 
   // Android app → background GPS with a "ParcelGo — on the road" notification
   const startApp = async () => {
+    // ask for notifications first, so the "on the road" notification can show
+    try {
+      await LocalNotifications.requestPermissions();
+    } catch {
+      // if the driver says no, location sharing still works
+    }
+
     try {
       watchRef.current = await BackgroundGeolocation.addWatcher(
         {
